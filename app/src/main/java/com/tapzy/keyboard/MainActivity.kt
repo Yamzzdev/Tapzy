@@ -426,6 +426,9 @@ private fun SettingsPageScaffold(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Spacer(Modifier.height(4.dp))
+                if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEME_EDITOR && page.subtitle.isNotBlank()) {
+                    PageHero(page, settings.designStyle == DesignStyle.EXPRESSIVE.id && settings.shapeAmount == ShapeAmount.FULL)
+                }
                 when (page) {
                     SettingsPage.HOME -> HomePage(settings, onNavigate, selected, section)
                     SettingsPage.WHATS_NEW -> WhatsNewPage(onNavigate)
@@ -522,7 +525,7 @@ private fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> U
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    if (query.isBlank()) TapzyHomeHeader(settings, onNavigate)
+    if (query.isBlank()) TapzyHomeHeader(settings, onNavigate, imeEnabled && imeSelected)
     PillField(query, { query = it }, "Найти настройку: вибрация, шрифт, свайп…", Icons.Rounded.Search, tonal = true)
     if (query.isNotBlank()) {
         val found = SettingsSearch.find(query)
@@ -864,7 +867,7 @@ internal fun AppLanguageItem(settings: KeyboardSettings) {
 
 /** Kartu sambutan Tapzy di halaman utama: gradien lembut, logo yang bernapas, dan sparkle AI. */
 @Composable
-internal fun TapzyHomeHeader(settings: KeyboardSettings, onNavigate: (SettingsPage) -> Unit) {
+internal fun TapzyHomeHeader(settings: KeyboardSettings, onNavigate: (SettingsPage) -> Unit, imeReady: Boolean) {
     val cs = MaterialTheme.colorScheme
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "tapzyHeader")
     val breathe by transition.animateFloat(
@@ -909,6 +912,19 @@ internal fun TapzyHomeHeader(settings: KeyboardSettings, onNavigate: (SettingsPa
                         tr("Клавиатура с ИИ, плагинами и живыми темами"),
                         style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer.copy(alpha = 0.8f)
                     )
+                    Surface(shape = CircleShape, color = (if (imeReady) cs.primary else cs.error).copy(alpha = 0.18f)) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (imeReady) cs.primary else cs.error))
+                            Text(
+                                if (imeReady) tr("Клавиатура активна") else tr("Нужно включить клавиатуру"),
+                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = cs.onPrimaryContainer
+                            )
+                        }
+                    }
                 }
                 Icon(
                     Icons.Rounded.AutoAwesome, null, tint = cs.primary,
@@ -1009,77 +1025,33 @@ internal fun AboutContent(
     fun openUrl(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
-    // Аккуратная карточка приложения и автора в стиле M3 Expressive (без «нейрослопных» заглушек)
+    // Karta profil: avatar GitHub, nama, versi, dan tautan; ketuk untuk profil lengkap
+    var showProfile by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { showProfile = true },
+        shape = RoundedCornerShape(28.dp),
         color = cs.surfaceBright,
         border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.24f))
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(cs.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Keyboard, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(28.dp))
-                }
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ProfileAvatar(64.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "Tapzy",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = cs.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = cs.secondaryContainer
-                    ) {
+                    Text("Tapzy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface, maxLines = 1)
+                    Text("by Yamzzdev", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
+                    Surface(shape = CircleShape, color = cs.secondaryContainer) {
                         Text(
-                            "v$version",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSecondaryContainer
+                            "v$version", modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = cs.onSecondaryContainer
                         )
                     }
                 }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = { openUrl("https://t.me/Shahedeer") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Icon(Icons.Rounded.Person, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("@Shahedeer", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                }
-                FilledTonalButton(
-                    onClick = { openUrl("https://t.me/materialyouboss") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("@materialyouboss", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                }
-            }
+            ProfileLinks(::openUrl)
         }
     }
+    if (showProfile) ProfileDialog(onDismiss = { showProfile = false }, openUrl = ::openUrl)
     // Резервная копия сразу после плашки автора
     SettingsSection("Приложение") {
         CategoryTile(
@@ -1174,6 +1146,71 @@ internal fun AboutContent(
                     "Nunito font — SIL OFL 1.1",
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
             )
+        }
+    }
+}
+
+
+/** Foto profil GitHub @Yamzzdev; пока грузится или нет сети — значок человека. */
+@Composable
+internal fun ProfileAvatar(size: Dp) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(size).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Person, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(size * 0.5f))
+        coil.compose.AsyncImage(
+            model = "https://github.com/Yamzzdev.png?size=256",
+            contentDescription = "Yamzzdev",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/** Tiga tautan: GitHub, TikTok, dan channel WhatsApp. */
+@Composable
+private fun ProfileLinks(openUrl: (String) -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val pad = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { openUrl("https://github.com/Yamzzdev") }, modifier = Modifier.weight(1f), shape = shape, contentPadding = pad) {
+            Icon(Icons.Rounded.Code, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+            Text("GitHub", maxLines = 1, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+        FilledTonalButton(onClick = { openUrl("https://www.tiktok.com/@ymzzoff") }, modifier = Modifier.weight(1f), shape = shape, contentPadding = pad) {
+            Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+            Text("TikTok", maxLines = 1, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+        FilledTonalButton(onClick = { openUrl("https://whatsapp.com/channel/0029Vb7ho1XInlqVcTQ6Oc25") }, modifier = Modifier.weight(1f), shape = shape, contentPadding = pad) {
+            Icon(Icons.Rounded.Campaign, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+            Text("WhatsApp", maxLines = 1, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Profil lengkap pembuat: avatar besar, nama, peran, dan tautan; muncul dengan efek pegas. */
+@Composable
+private fun ProfileDialog(onDismiss: () -> Unit, openUrl: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val appear = remember { Animatable(0.85f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 400f)) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.graphicsLayer { scaleX = appear.value; scaleY = appear.value; alpha = ((appear.value - 0.85f) / 0.15f).coerceIn(0f, 1f) },
+            shape = RoundedCornerShape(32.dp),
+            color = cs.surfaceContainerHigh
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ProfileAvatar(112.dp)
+                Text("Yamzzdev", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                Text(tr("Разработчик Tapzy"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                ProfileLinks(openUrl)
+                TextButton(onClick = onDismiss) { Text(tr("Закрыть")) }
+            }
         }
     }
 }

@@ -190,4 +190,13 @@ internal val ID_STRINGS: Map<String, String> = hashMapOf(
     "Придумай подпись к фото" to "Buatkan caption foto",
     "Улучши этот текст" to "Perbaiki teks ini",
     "Настроить ИИ" to "Atur AI",
+    "Попробуйте спросить:" to "Coba tanya:",
+    "Выделите текст, затем дайте указание:" to "Blok teks, lalu beri perintah:",
+    "Что сделать с текстом?" to "Mau diapakan teksnya?",
+    "Отправить" to "Kirim",
+    "Закрыть" to "Tutup",
+    "Буфер обмена пуст" to "Papan klip kosong",
+    "Разработчик Tapzy" to "Pengembang Tapzy",
+    "Клавиатура активна" to "Keyboard aktif",
+    "Нужно включить клавиатуру" to "Keyboard belum aktif",
 )

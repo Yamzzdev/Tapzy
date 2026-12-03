@@ -297,17 +297,23 @@ internal fun PillField(
 internal fun SettingsSection(title: String?, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (title != null) {
-            Text(
-                tr(title),
-                modifier = Modifier.padding(start = 16.dp),
-                style = MaterialTheme.typography.titleSmall.copy(letterSpacing = 0.15.sp),
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Row(
+                Modifier.padding(start = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.width(4.dp).height(16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                Text(
+                    tr(title),
+                    style = MaterialTheme.typography.titleSmall.copy(letterSpacing = 0.15.sp),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             content = content
         )
     }
@@ -327,8 +333,10 @@ internal fun GroupItem(onClick: (() -> Unit)? = null, content: @Composable () ->
     // внутренние углы 4 dp — спецификация списков M3; при нажатии углы «набухают»
     val corner = animateDpAsState(if (pressed) 22.dp else 4.dp, spring(dampingRatio = 0.6f, stiffness = 700f), label = "itemCorner")
     // угол читается только в слое: пока он «набухает», пункт не перекомпоновывается заново на каждом кадре
+    val itemScale by animateFloatAsState(if (pressed) 0.985f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "itemScale")
     Box(
-        Modifier.fillMaxWidth().roundedLayer { corner.value }.background(MaterialTheme.colorScheme.surfaceBright)
+        Modifier.fillMaxWidth().graphicsLayer { scaleX = itemScale; scaleY = itemScale }
+            .roundedLayer { corner.value }.background(MaterialTheme.colorScheme.surfaceBright)
             .then(
                 if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
                 else Modifier
@@ -338,7 +346,11 @@ internal fun GroupItem(onClick: (() -> Unit)? = null, content: @Composable () ->
 
 @Composable
 internal fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.secondaryContainer, tint: Color = MaterialTheme.colorScheme.onSecondaryContainer) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(container, container.copy(alpha = 0.72f)))),
+        contentAlignment = Alignment.Center
+    ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
@@ -632,6 +644,7 @@ internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean, exp
     // выбранный пункт (две панели на планшете) — primaryContainer и 16 dp на всех углах, как в спецификации списков M3
     val corner = animateDpAsState(if (pressed) 22.dp else if (selected) 16.dp else 4.dp, spring(dampingRatio = 0.6f, stiffness = 700f), label = "tileCorner")
     val tileBg = androidx.compose.animation.animateColorAsState(if (selected) cs.primaryContainer else cs.surfaceBright, label = "tileBg")
+    val tileScale by animateFloatAsState(if (pressed) 0.982f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "tileScale")
     // появление плитки: мягкий подъём с задержкой по номеру, чтобы список «раскрывался» волной
     val enter = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -642,6 +655,8 @@ internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean, exp
         Modifier.fillMaxWidth().graphicsLayer {
             alpha = enter.value.coerceIn(0f, 1f)
             translationY = (1f - enter.value) * 40f
+            scaleX = tileScale
+            scaleY = tileScale
         }.roundedLayer { corner.value }.drawBehind { drawRect(tileBg.value) }
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 15.dp),
@@ -655,7 +670,41 @@ internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean, exp
             Text(tr(page.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
             Text(tr(subtitle), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant.copy(alpha = 0.75f))
+        Box(Modifier.size(30.dp).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** Шапка внутренней страницы настроек: иконка в медленно вращающейся фигуре Expressive и описание раздела. */
+@Composable
+internal fun PageHero(page: SettingsPage, expressive: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = when (page.ordinal % 3) {
+        0 -> cs.primaryContainer to cs.onPrimaryContainer
+        1 -> cs.secondaryContainer to cs.onSecondaryContainer
+        else -> cs.tertiaryContainer to cs.onTertiaryContainer
+    }
+    val spec = remember(page, expressive) { if (expressive) WavySpec.of(page.shape) else WavySpec.Circle }
+    val turn by rememberInfiniteTransition(label = "heroTurn")
+        .animateFloat(0f, 360f, infiniteRepeatable(tween(30000, easing = LinearEasing)), label = "heroTurnA")
+    val shown = remember(page) { MutableTransitionState(false).apply { targetState = true } }
+    AnimatedVisibility(
+        visibleState = shown,
+        enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { -it / 5 }
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(Brush.linearGradient(listOf(cs.surfaceBright, bg.copy(alpha = 0.55f))))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(Modifier.size(56.dp).wavyBackground(spec, bg) { turn }, contentAlignment = Alignment.Center) {
+                Icon(page.icon, null, tint = fg, modifier = Modifier.size(28.dp))
+            }
+            Text(tr(page.subtitle), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+        }
     }
 }
 

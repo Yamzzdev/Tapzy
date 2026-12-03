@@ -3011,6 +3011,18 @@ class ComposeKeyboardService : InputMethodService(),
                 kb.aiCanUndo = false
                 return
             }
+            "paste" -> {
+                val clip = runCatching {
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+                        ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+                }.getOrNull().orEmpty().trim()
+                if (clip.isEmpty()) {
+                    Toast.makeText(this, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
+                } else {
+                    val cur = kb.aiPrompt
+                    kb.aiPrompt = (if (cur.isEmpty()) clip else "$cur $clip").take(2000)
+                }
+            }
             "mode_ask" -> kb.aiAsk = true
             "mode_edit" -> kb.aiAsk = false
             "answer_close" -> {

@@ -347,7 +347,7 @@ data class KeyboardSettings(
     /** Настройки тем: JSON { "id темы": { "id настройки": значение } }. */
     val skinOptions: String = "",
     // --- языки и подсказки ---
-    val languages: String = "ru,en",              // включённые языки по порядку
+    val languages: String = defaultLanguages(),              // включённые языки по порядку
     val autoCorrectStrength: String = "NORMAL",   // SAFE — только уверенные исправления | NORMAL — как Gboard
     val dictAutoDownload: Boolean = true,         // скачивать словарь языка при включении
     val punctuationKeys: Boolean = true,          // «,» и «.» по бокам пробела, как в Gboard
@@ -687,7 +687,7 @@ object KeyboardPrefs {
             incognito = p.getBoolean("incognito", false),
             skinPlugin = p.getString("skin_plugin", "") ?: "",
             skinOptions = p.getString("skin_options", "") ?: "",
-            languages = p.getString("languages", "ru,en")?.ifBlank { "ru,en" } ?: "ru,en",
+            languages = p.getString("languages", null)?.ifBlank { null } ?: defaultLanguages(),
             autoCorrectStrength = p.getString("auto_correct_strength", "NORMAL") ?: "NORMAL",
             dictAutoDownload = p.getBoolean("dict_auto_download", true),
             punctuationKeys = p.getBoolean("punctuation_keys", true),
@@ -894,4 +894,12 @@ object KeyboardPrefs {
         File(context.filesDir, BG_IMAGE_FILENAME).delete()
         edit(context) { clear() }
     }
+}
+
+
+/** Языки клавиатуры по умолчанию: по языку устройства (индонезийский → id+en, русский → ru+en, иначе английский). */
+internal fun defaultLanguages(): String = when (java.util.Locale.getDefault().language) {
+    "in", "id" -> "id,en"
+    "ru" -> "ru,en"
+    else -> "en"
 }

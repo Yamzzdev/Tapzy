@@ -1341,42 +1341,133 @@ internal fun ScriptInputBar(actions: KeyboardActions, palette: KeyPalette, font:
 }
 
 /**
- * Панель ИИ над клавиатурой (как инструменты письма Gboard в PixelBoard): исправить, тон, короче, эмодзи, дописать
- * и своё указание. Работает с выделением или со всем текстом поля; последнюю правку можно отменить.
+ * Панель ИИ над клавиатурой. Высота каждого режима фиксирована: ответ, подсказки, ввод и «ИИ думает»
+ * меняются внутри одного слота кроссфейдом, поэтому клавиатура не «дёргается» и окно приложения не прыгает.
+ *  - AI_WRITE: шапка (вопрос, отмена) и лента готовых действий над текстом поля;
+ *  - AI_PROMPT: режимы «Вопрос» / «Править», слот ответа, строка ввода со вставкой из буфера и кнопкой отправки.
  */
 @Composable
 internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
     if (state.panel == ActivePanel.AI_PROMPT) {
-        val prompt = state.aiPrompt
-        val asking = state.aiAsk
-        Column(
-            Modifier.fillMaxWidth().panelSurface(palette).padding(6.dp).animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        AiPromptPanel(state, actions, palette, font)
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().panelSurface(palette).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // карточка ответа: вопрос, ответ ИИ, кнопки «Вставить / Копировать / закрыть»
-            AnimatedVisibility(
-                visible = asking && (state.aiBusy || state.aiAnswer.isNotEmpty()),
-                enter = fadeIn(tween(220)) + expandVertically(tween(260)),
-                exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+            Icon(Icons.Rounded.AutoAwesome, null, tint = palette.accent, modifier = Modifier.padding(start = 6.dp).size(20.dp))
+            Text("Tapzy AI", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1)
+            // кнопка отмены всегда занимает своё место: просто гаснет, когда отменять нечего
+            AiActionPill(Icons.AutoMirrored.Rounded.Undo, tr("Отменить"), false, state.aiCanUndo, palette, font) { actions.aiTool("undo") }
+            AiActionPill(Icons.Rounded.Lightbulb, tr("Вопрос"), true, true, palette, font) {
+                actions.aiTool("mode_ask")
+                actions.aiTool("prompt")
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (task in AiTask.TOOLS) {
+                AiChip(task.icon, tr(task.title), state.aiTask == task.id, task == AiTask.PROOFREAD, palette, font) { actions.aiTool(task.id) }
+            }
+            AiChip(AiTask.CUSTOM.icon, tr(AiTask.CUSTOM.title), false, false, palette, font) {
+                actions.aiTool("mode_edit")
+                actions.aiTool("prompt")
+            }
+        }
+    }
+}
+
+private val AiSlotHeight = 124.dp
+
+@Composable
+private fun AiPromptPanel(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    val prompt = state.aiPrompt
+    val asking = state.aiAsk
+    Column(
+        Modifier.fillMaxWidth().panelSurface(palette).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // режимы + возврат к быстрым действиям
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AiChip("💬", tr("Вопрос"), false, asking, palette, font) { actions.aiTool("mode_ask") }
+            AiChip("✏️", tr("Править"), false, !asking, palette, font) { actions.aiTool("mode_edit") }
+            Spacer(Modifier.weight(1f))
+            AiIconButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад"), false, true, 40.dp, palette) { actions.togglePanel(ActivePanel.AI_WRITE) }
+        }
+        AiSlot(state, actions, palette, font)
+        // строка ввода: вставка из буфера, текст, отправка
+        Row(
+            Modifier.fillMaxWidth().height(46.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AiIconButton(Icons.Rounded.ContentPaste, tr("Вставить из буфера"), false, !state.aiBusy, 46.dp, palette) { actions.aiTool("paste") }
+            val blink by rememberInfiniteTransition(label = "aiCursor").animateFloat(0f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "aiCursorA")
+            Row(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(23.dp)).background(palette.func).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(palette.func).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (state.aiAsked.isNotEmpty()) {
-                        Text(
-                            "💬 " + state.aiAsked, color = palette.muted, fontFamily = font, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                if (prompt.isEmpty()) {
+                    Box(Modifier.width(2.dp).height(18.dp).background(palette.accent.copy(alpha = blink)))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (asking) tr("Спросите что угодно…") else tr("Что сделать с текстом?"),
+                        color = palette.muted, fontFamily = font, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        prompt.takeLast(80), color = palette.onFunc, fontFamily = font, fontSize = 15.sp,
+                        maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Box(Modifier.padding(start = 2.dp).width(2.dp).height(18.dp).background(palette.accent.copy(alpha = blink)))
+                }
+            }
+            val ready = prompt.isNotBlank() && !state.aiBusy
+            AiSendButton(ready, state.aiBusy, palette) { actions.aiTool("send") }
+        }
+    }
+}
+
+/** Слот высотой 124dp: подсказки, «ИИ думает» или ответ — всегда одного размера. */
+@Composable
+private fun AiSlot(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    val mode = when {
+        state.aiBusy -> 1
+        state.aiAnswer.isNotEmpty() -> 2
+        else -> 0
+    }
+    Box(
+        Modifier.fillMaxWidth().height(AiSlotHeight).clip(RoundedCornerShape(22.dp)).background(palette.func.copy(alpha = 0.5f))
+    ) {
+        Crossfade(targetState = mode, animationSpec = tween(220), label = "aiSlot") { m ->
+            when (m) {
+                1 -> {
+                    val tr0 = rememberInfiniteTransition(label = "aiThink")
+                    val glow by tr0.animateFloat(0.4f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "aiThinkA")
+                    val spin by tr0.animateFloat(-12f, 12f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "aiThinkR")
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome, null, tint = palette.accent,
+                            modifier = Modifier.size(34.dp).graphicsLayer { alpha = glow; rotationZ = spin; scaleX = 0.85f + glow * 0.2f; scaleY = 0.85f + glow * 0.2f }
                         )
+                        Spacer(Modifier.height(8.dp))
+                        Text(tr("ИИ думает…"), color = palette.onFunc.copy(alpha = glow), fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                     }
-                    if (state.aiBusy) {
-                        val pulse by rememberInfiniteTransition(label = "aiAsk")
-                            .animateFloat(0.45f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "aiAskA")
-                        Text(
-                            "✨ " + tr("ИИ думает…"), color = palette.onFunc.copy(alpha = pulse), fontFamily = font,
-                            fontWeight = FontWeight.ExtraBold, fontSize = 14.sp
-                        )
-                    } else {
+                }
+                2 -> {
+                    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (state.aiAsked.isNotEmpty()) {
+                            Text(state.aiAsked, color = palette.muted, fontFamily = font, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         // ответ «печатается» на глазах
                         var shown by remember(state.aiAnswer) { mutableIntStateOf(0) }
                         LaunchedEffect(state.aiAnswer) {
@@ -1386,94 +1477,107 @@ internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette:
                             }
                         }
                         Text(
-                            state.aiAnswer.take(shown), color = palette.onFunc, fontFamily = font, fontSize = 15.sp,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 132.dp).verticalScroll(rememberScrollState())
+                            state.aiAnswer.take(shown), color = palette.onFunc, fontFamily = font, fontSize = 14.sp, lineHeight = 19.sp,
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AiChip("⤴", tr("Вставить ответ"), false, true, palette, font) { actions.aiTool("answer_insert") }
-                            AiChip("⧉", tr("Копировать"), false, false, palette, font) { actions.aiTool("answer_copy") }
-                            AiChip("✕", "", false, false, palette, font) { actions.aiTool("answer_close") }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AiActionPill(Icons.Rounded.Check, tr("Вставить ответ"), true, true, palette, font) { actions.aiTool("answer_insert") }
+                            AiActionPill(Icons.Rounded.ContentCopy, tr("Копировать"), false, true, palette, font) { actions.aiTool("answer_copy") }
+                            Spacer(Modifier.weight(1f))
+                            AiIconButton(Icons.Rounded.Close, tr("Закрыть"), false, true, 34.dp, palette) { actions.aiTool("answer_close") }
+                        }
+                    }
+                }
+                else -> {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
+                        Text(
+                            if (state.aiAsk) tr("Попробуйте спросить:") else tr("Выделите текст, затем дайте указание:"),
+                            color = palette.muted, fontFamily = font, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((icon, text) in listOf(
+                                "💡" to "Объясни простыми словами", "🌐" to "Переведи на английский",
+                                "💬" to "Ответь вежливо", "📸" to "Придумай подпись к фото", "✨" to "Улучши этот текст"
+                            )) {
+                                val label = tr(text)
+                                AiChip(icon, label, false, false, palette, font) { actions.aiTool("suggest:$label ") }
+                            }
                         }
                     }
                 }
             }
-            // быстрые заготовки: нажал, дописал и отправил Enter-ом
-            AnimatedVisibility(
-                visible = asking && prompt.isEmpty() && state.aiAnswer.isEmpty() && !state.aiBusy,
-                enter = fadeIn(tween(200)) + expandVertically(tween(240)),
-                exit = fadeOut(tween(120)) + shrinkVertically(tween(160))
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for ((icon, text) in listOf(
-                        "💡" to "Объясни простыми словами", "🌐" to "Переведи на английский",
-                        "💬" to "Ответь вежливо", "📸" to "Придумай подпись к фото", "✨" to "Улучши этот текст"
-                    )) {
-                        val label = tr(text)
-                        AiChip(icon, label, false, false, palette, font) { actions.aiTool("suggest:$label ") }
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AiChip("💬", tr("Вопрос"), false, asking, palette, font) { actions.aiTool("mode_ask") }
-                AiChip("✏️", tr("Править"), false, !asking, palette, font) { actions.aiTool("mode_edit") }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(palette.func).clickable { actions.togglePanel(ActivePanel.AI_WRITE) },
-                    contentAlignment = Alignment.Center
-                ) { Text("←", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-                Text(
-                    if (prompt.isEmpty()) {
-                        if (asking) tr("Спросите что угодно…") else tr("Что сделать? Например: «ответь вежливо», «переведи на английский»")
-                    } else prompt,
-                    color = if (prompt.isEmpty()) palette.muted else palette.onLetter,
-                    fontFamily = font, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                val ready = prompt.isNotBlank() && !state.aiBusy
-                val bg by animateColorAsState(if (ready) palette.accent else palette.func, label = "aiSend")
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(enabled = ready) { actions.aiTool("send") },
-                    contentAlignment = Alignment.Center
-                ) { Text("↑", color = if (ready) palette.onAccent else palette.muted, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-            }
         }
-        return
     }
-    Row(
-        Modifier.fillMaxWidth().panelSurface(palette).horizontalScroll(rememberScrollState()).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+}
+
+@Composable
+private fun AiIconButton(icon: ImageVector, desc: String, filled: Boolean, enabled: Boolean, size: Dp, palette: KeyPalette, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && enabled) 0.88f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "aiIconScale")
+    val bg by animateColorAsState(if (filled && enabled) palette.accent else palette.func, tween(160), label = "aiIconBg")
+    val fg by animateColorAsState(if (filled && enabled) palette.onAccent else if (enabled) palette.onFunc else palette.muted, tween(160), label = "aiIconFg")
+    Box(
+        Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(bg)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, desc, tint = fg, modifier = Modifier.size(size * 0.5f)) }
+}
+
+/** Кнопка отправки: бумажный самолётик в акцентном круге; пока ИИ отвечает — индикатор вместо иконки. */
+@Composable
+private fun AiSendButton(ready: Boolean, busy: Boolean, palette: KeyPalette, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && ready) 0.86f else if (ready) 1f else 0.94f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "aiSendScale")
+    val bg by animateColorAsState(if (ready || busy) palette.accent else palette.func, tween(200), label = "aiSendBg")
+    val fg by animateColorAsState(if (ready || busy) palette.onAccent else palette.muted, tween(200), label = "aiSendFg")
+    Box(
+        Modifier.size(46.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(bg)
+            .clickable(interactionSource = interaction, indication = null, enabled = ready, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        AnimatedVisibility(state.aiCanUndo, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-            AiChip("↶", tr("Отменить"), false, true, palette, font) { actions.aiTool("undo") }
-        }
-        for (task in AiTask.TOOLS) {
-            AiChip(task.icon, tr(task.title), state.aiTask == task.id, task == AiTask.PROOFREAD, palette, font) { actions.aiTool(task.id) }
-        }
-        AiChip(AiTask.CUSTOM.icon, tr(AiTask.CUSTOM.title), false, false, palette, font) { actions.aiTool("prompt") }
+        if (busy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = fg)
+        else Icon(Icons.AutoMirrored.Rounded.Send, tr("Отправить"), tint = fg, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Кнопка с иконкой и подписью (вставить ответ, копировать, отменить…). */
+@Composable
+private fun AiActionPill(icon: ImageVector, title: String, filled: Boolean, enabled: Boolean, palette: KeyPalette, font: FontFamily, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && enabled) 0.92f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "aiPillScale")
+    val bg by animateColorAsState(if (filled && enabled) palette.accent else palette.func, tween(160), label = "aiPillBg")
+    val fg by animateColorAsState(if (filled && enabled) palette.onAccent else if (enabled) palette.onFunc else palette.muted, tween(160), label = "aiPillFg")
+    Row(
+        Modifier.height(36.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(bg)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(17.dp))
+        Text(title, color = fg, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1)
     }
 }
 
 @Composable
 private fun AiChip(icon: String, title: String, busy: Boolean, accent: Boolean, palette: KeyPalette, font: FontFamily, onClick: () -> Unit) {
-    // кнопка, над которой думает ИИ, мягко «дышит»
+    // кнопка, над которой думает ИИ, мягко «дышит»; нажатие слегка сжимает кнопку
     val pulse = if (busy) {
         rememberInfiniteTransition(label = "aiChip").animateFloat(0.55f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "aiChipA").value
     } else 1f
-    val bg = if (accent || busy) palette.accent else palette.func
-    val fg = if (accent || busy) palette.onAccent else palette.onFunc
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && !busy) 0.92f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "aiChipScale")
+    val bg by animateColorAsState(if (accent || busy) palette.accent else palette.func, tween(160), label = "aiChipBg")
+    val fg by animateColorAsState(if (accent || busy) palette.onAccent else palette.onFunc, tween(160), label = "aiChipFg")
     Row(
-        Modifier.clip(CircleShape).background(bg.copy(alpha = bg.alpha * pulse)).clickable(enabled = !busy, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.height(38.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(bg.copy(alpha = bg.alpha * pulse))
+            .clickable(interactionSource = interaction, indication = null, enabled = !busy, onClick = onClick)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
